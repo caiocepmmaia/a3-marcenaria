@@ -18,7 +18,8 @@ Sistema de banco de dados relacional em **PostgreSQL 17** integrado a uma aplica
     ├── procedures/
     │   └── postgresql_procedures.sql # 2 Triggers (auditoria e recálculo) + 2 Procedures (RN-01 a RN-05)
     ├── performance/
-    │   └── carga_e_explain.sql       # Benchmark com 20.000 pedidos e EXPLAIN (ANALYZE, BUFFERS)
+    │   ├── carga_e_explain.sql       # Carga isolada e consulta antes e depois dos índices
+    │   └── explain_antes_depois.txt  # Planos e tempos medidos no PostgreSQL 17
     ├── java/
     │   ├── pom.xml                   # Projeto Maven com driver PostgreSQL JDBC 42.7.4
     │   └── src/main/java/br/com/marcenaria/Main.java # CRUD completo + testes automatizados das regras
@@ -93,16 +94,24 @@ Execute a classe `br.com.marcenaria.Main` pelo IntelliJ IDEA ou via terminal Mav
 
 ---
 
-## 5. Análise de Desempenho (`EXPLAIN ANALYZE`)
+## 5. Análise de desempenho dos índices
 
-Benchmark executado sobre uma carga sintética de **20.000 pedidos** e **20.000 pagamentos** (`performance/carga_e_explain.sql`) filtrando pedidos `EM_PRODUCAO` com entrega prevista nos próximos 7 dias:
+Quanto já foi pago nos pedidos em produção com entrega prevista até sete dias a partir de hoje? A consulta inclui pedidos atrasados. No PostgreSQL 17.12, usamos uma carga de 20.000 pedidos e 20.000 pagamentos no esquema `a3_medicao_indices`. A mesma consulta retornou 930 pedidos antes e depois da criação dos índices.
 
-| Métrica | Sem Índices Customizados | Com Índice (`idx_pedido_entrega_status`) | Ganho Obtido |
-| :--- | :--- | :--- | :--- |
-| **Plano de Acesso (`pedido`)** | `Seq Scan` (varredura de 20.005 linhas) | `Bitmap Index Scan` + `Bitmap Heap Scan` | Elimina varredura completa |
-| **Tempo na Leitura de `pedido`** | `1.643 ms` | `0.675 ms` | **-58,9% (2,4x mais rápido)** |
-| **Custo Estimado (`HashAggregate`)** | `1040.98..1093.01` | `787.10..839.14` | **-24,4% de custo** |
-| **Tempo Total de Execução** | `9.070 ms` | `7.919 ms` | **-12,7%** |
+| Métrica | Antes dos índices do projeto | Depois dos índices do projeto |
+| --- | --- | --- |
+| Acesso à tabela `pedido` | `Seq Scan` | `Bitmap Index Scan` em `idx_pedido_entrega_status` seguido de `Bitmap Heap Scan` |
+| Pedidos retornados | 930 | 930 |
+| Acessos a blocos já em memória na execução (`shared hit`) | 282 | 216 |
+| Tempo total de execução | 3,979 ms | 3,196 ms |
+
+O primeiro plano percorreu os 20.000 pedidos e descartou 19.070 pelo filtro. No segundo, o índice composto sobre `status` e `data_entrega_prevista` localizou os 930 pedidos selecionados. O PostgreSQL manteve a varredura sequencial dos pagamentos e a junção por hash nos dois planos. Nesta medição, a consulta levou **0,783 ms a menos (19,7%)**. [Planos completos com `EXPLAIN (ANALYZE, BUFFERS)`](performance/explain_antes_depois.txt)
+
+Para reproduzir, suba o serviço `postgres` e execute o comando abaixo na raiz do repositório pelo PowerShell. O script aquece cada cenário uma vez, mede a execução seguinte e encerra a transação com `ROLLBACK` para descartar a carga. [Script da medição](performance/carga_e_explain.sql)
+
+```powershell
+Get-Content -Raw -Encoding UTF8 .\performance\carga_e_explain.sql | docker compose exec -T postgres psql -X -q -U marcenaria -d marcenaria -f -
+```
 
 ---
 
@@ -117,5 +126,3 @@ Em conformidade com os requisitos da disciplina, registra-se abaixo como o agent
 | **Consultas & Performance (`03_consultas.sql`, `carga_e_explain.sql`)** | Apoio na escrita de CTEs, Window Functions (`SUM() OVER`, `RANK() OVER`) e geração da carga sintética de 20.000 registros. | Execução local das 10 consultas, medição real dos planos no `EXPLAIN (ANALYZE, BUFFERS)` e interpretação dos ganhos. |
 | **Aplicação Java (`Main.java`) & Docker (`docker-compose.yml`)** | Estruturação do cliente Maven/JDBC (`PreparedStatement` e `CallableStatement`) e orquestração do container PostgreSQL 17. | Integração ponta a ponta no IntelliJ IDEA, depuração dos fluxos CRUD e conferência dos logs de execução. |
 | **Documentação (`README.md`)** | Organização estrutural da documentação técnica e revisão textual. | Revisão integral do conteúdo, inserção dos diagramas e domínio técnico para a defesa oral. |
-### Conclusão Técnica do Benchmark
-Com o índice composto `idx_pedido_entrega_status (status, data_entrega_prevista)`, o otimizador substituiu o `Seq Scan` na tabela `pedido` por um `Bitmap Index Scan` seguido de `Bitmap Heap Scan`, reduzindo em **58,9%** o tempo de filtragem dos 4.108 pedidos elegíveis. Na junção com `pagamento`, o SGBD manteve `Seq Scan` + `Hash Join` por ser estatisticamente mais eficiente do que milhares de buscas aleatórias de índice quando ~20% da tabela é retornada.
