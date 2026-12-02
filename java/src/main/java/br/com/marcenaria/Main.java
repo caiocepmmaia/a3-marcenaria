@@ -65,6 +65,7 @@ public class Main {
 
         } catch (SQLException e) {
             System.err.println("Erro fatal de conexao/banco: " + e.getMessage());
+	    System.exit(1);
         }
     }
 
