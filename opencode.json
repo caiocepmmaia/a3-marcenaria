@@ -1,0 +1,12 @@
+{
+  "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+  "permission": {
+    "bash": {
+      "*": "ask",
+      "git push": "deny",
+      "git push *": "deny",
+      "git * push": "deny",
+      "git * push *": "deny"
+    }
+  }
+}
