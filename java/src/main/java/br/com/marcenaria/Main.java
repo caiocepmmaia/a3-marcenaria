@@ -1,5 +1,7 @@
 package br.com.marcenaria;
 
+import org.postgresql.util.PSQLException;
+
 import java.math.BigDecimal;
 import java.sql.*;
 import java.time.LocalDate;
@@ -31,26 +33,32 @@ public class Main {
             // 3. TESTE RN-01 (Bloqueio < 50%): Paga R$ 1.999,99 e tenta iniciar produção
             registrarPagamento(conn, pedidoId, new BigDecimal("1999.99"), "PIX");
             conn.commit();
-            tentarAvancarStatus(conn, pedidoId, "EM_PRODUCAO", "Deve BLOQUEAR (MARCENARIA-001: < 50%)");
+            executarCenario(conn, "Iniciar producao com R$ 1.999,99", "MARCENARIA-001",
+                    () -> avancarStatus(conn, pedidoId, "EM_PRODUCAO"));
 
             // 4. TESTE RN-01 (Liberação >= 50%): Completa R$ 0,01 (total R$ 2.000,00) e inicia produção
             registrarPagamento(conn, pedidoId, new BigDecimal("0.01"), "DINHEIRO");
             conn.commit();
-            tentarAvancarStatus(conn, pedidoId, "EM_PRODUCAO", "Deve LIBERAR (50% exatos pagos)");
+            executarCenario(conn, "Avancar para EM_PRODUCAO com 50% pagos", null,
+                    () -> avancarStatus(conn, pedidoId, "EM_PRODUCAO"));
 
             // 5. Avança produção para PRONTO
-            tentarAvancarStatus(conn, pedidoId, "PRONTO", "Deve LIBERAR (EM_PRODUCAO -> PRONTO)");
+            executarCenario(conn, "Avancar de EM_PRODUCAO para PRONTO", null,
+                    () -> avancarStatus(conn, pedidoId, "PRONTO"));
 
             // 6. TESTE RN-02 (Teto 100%): Tenta pagar R$ 2.100,00 (excede R$ 4.000,00)
-            tentarRegistrarPagamentoInvalido(conn, pedidoId, new BigDecimal("2100.00"), "CARTAO", "Deve BLOQUEAR (MARCENARIA-003: > 100%)");
+            executarCenario(conn, "Pagar R$ 2.100,00 com saldo de R$ 2.000,00", "MARCENARIA-003",
+                    () -> registrarPagamento(conn, pedidoId, new BigDecimal("2100.00"), "CARTAO"));
 
             // 7. TESTE RN-03 (Entrega exige 100%): Tenta entregar faltando R$ 2.000,00
-            tentarAvancarStatus(conn, pedidoId, "ENTREGUE", "Deve BLOQUEAR (MARCENARIA-005: saldo pendente)");
+            executarCenario(conn, "Entregar pedido com saldo pendente", "MARCENARIA-005",
+                    () -> avancarStatus(conn, pedidoId, "ENTREGUE"));
 
             // 8. Quita os R$ 2.000,00 restantes e conclui entrega
             registrarPagamento(conn, pedidoId, new BigDecimal("2000.00"), "TRANSFERENCIA");
             conn.commit();
-            tentarAvancarStatus(conn, pedidoId, "ENTREGUE", "Deve LIBERAR (PRONTO + 100% pago)");
+            executarCenario(conn, "Avancar para ENTREGUE com 100% pagos", null,
+                    () -> avancarStatus(conn, pedidoId, "ENTREGUE"));
 
             // 9. Consulta trilha completa de auditoria gerada pela trigger (RN-04)
             listarAuditoriaPedido(conn, pedidoId);
@@ -65,6 +73,7 @@ public class Main {
 
         } catch (SQLException e) {
             System.err.println("Erro fatal de conexao/banco: " + e.getMessage());
+            System.exit(1);
         }
     }
 
@@ -135,29 +144,49 @@ public class Main {
         }
     }
 
-    private static void tentarRegistrarPagamentoInvalido(Connection conn, int pedidoId, BigDecimal valor, String forma, String cenario) throws SQLException {
-        System.out.println("\n--- Teste: " + cenario + " ---");
-        try {
-            registrarPagamento(conn, pedidoId, valor, forma);
-            conn.commit();
-        } catch (SQLException e) {
-            conn.rollback();
-            System.out.println("[BLOQUEIO ESPERADO] " + e.getMessage());
-        }
-    }
-
-    private static void tentarAvancarStatus(Connection conn, int pedidoId, String novoStatus, String cenario) throws SQLException {
-        System.out.println("\n--- Teste: " + cenario + " ---");
+    private static void avancarStatus(Connection conn, int pedidoId, String novoStatus) throws SQLException {
         try (CallableStatement cs = conn.prepareCall("CALL sp_avancar_status_pedido(?, ?)")) {
             cs.setInt(1, pedidoId);
             cs.setString(2, novoStatus);
             cs.execute();
-            conn.commit();
-            System.out.println("[SUCESSO] Pedido #" + pedidoId + " avancou para -> " + novoStatus);
-        } catch (SQLException e) {
-            conn.rollback();
-            System.out.println("[BLOQUEIO ESPERADO] " + e.getMessage());
         }
+    }
+
+    @FunctionalInterface
+    private interface OperacaoSQL {
+        void executar() throws SQLException;
+    }
+
+    private static void executarCenario(Connection conn, String descricao, String codigoEsperado,
+                                       OperacaoSQL operacao) throws SQLException {
+        System.out.println("\n--- Teste: " + descricao + " ---");
+        try {
+            operacao.executar();
+        } catch (SQLException erro) {
+            conn.rollback();
+            if (!correspondeAoBloqueio(erro, codigoEsperado)) {
+                throw erro;
+            }
+            System.out.println("[BLOQUEIO ESPERADO] " + erro.getMessage());
+            return;
+        }
+
+        if (codigoEsperado != null) {
+            conn.rollback();
+            throw new SQLException("Operacao aceita indevidamente: " + descricao
+                    + ". Era esperado " + codigoEsperado + ".");
+        }
+        conn.commit();
+        System.out.println("[SUCESSO] " + descricao);
+    }
+
+    private static boolean correspondeAoBloqueio(SQLException erro, String codigoEsperado) {
+        if (codigoEsperado == null || !"P0001".equals(erro.getSQLState())
+                || !(erro instanceof PSQLException pg) || pg.getServerErrorMessage() == null) {
+            return false;
+        }
+        String mensagem = pg.getServerErrorMessage().getMessage();
+        return mensagem != null && mensagem.startsWith(codigoEsperado + ":");
     }
 
     private static void listarAuditoriaPedido(Connection conn, int pedidoId) throws SQLException {
