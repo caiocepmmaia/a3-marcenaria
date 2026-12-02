@@ -92,6 +92,8 @@ docker compose ps
 
 Na primeira inicialização com um volume vazio, o PostgreSQL cria o banco `marcenaria` com cinco pedidos e copia essa carga para `marcenaria_demo`. Quando o serviço `postgres` aparecer como `healthy`, prossiga.
 
+Se a sua versão do Compose não reconhecer `--wait`, execute `docker compose up -d` e repita `docker compose ps` até `postgres` indicar `healthy`.
+
 ### 2. Consultar a carteira e os demais relatórios
 
 ```powershell
@@ -154,6 +156,8 @@ Get-Content -Raw -Encoding UTF8 .\performance\carga_e_explain.sql | docker compo
 
 Na primeira versão, a equipe registrou o uso do Google Gemini para apoiar a modelagem, o SQL e a integração JDBC. Nas revisões, Cauê usou o ChatGPT com Codex para preparar alterações e interpretar as saídas do PowerShell. As versões exatas dos modelos e os nomes de eventuais *skills* não constam nos registros dessas sessões.
 
+Na revisão da seção 4, Cauê executou o OpenCode em modo `plan`, com o modelo `nvidia/nemotron-3-ultra-550b-a55b:free` via OpenRouter. O registro da sessão confirmou o carregamento da skill `caveman-review` e a leitura do README, do Compose e do SQL que cria o banco de demonstração. [Skill usada no projeto](.agents/skills/caveman-review/SKILL.md)
+
 | # | Artefato | Pedido resumido | Erro ou omissão identificada | O que a dupla fez para validar ou corrigir |
 | --- | --- | --- | --- | --- |
 | 1 | DER e DDL | Representar as entidades e explicar as cardinalidades. | O diagrama inicial ficou desatualizado após a inclusão da auditoria de pagamentos. | Confrontamos o diagrama com as nove tabelas do DDL e identificamos separadamente as seis FKs e os vínculos lógicos de auditoria. [DER editável](der/der_marcenaria.puml) |
@@ -162,5 +166,6 @@ Na primeira versão, a equipe registrou o uso do Google Gemini para apoiar a mod
 | 4 | Java e Docker | Executar o CRUD sem alterar a base usada pelas consultas. | O primeiro comando sugerido para a demonstração apontava para a base dos testes. | Conferimos os seis pedidos, restauramos os cinco da carga e configuramos o banco de demonstração no Compose. [Script de inicialização](sql/99_criar_banco_demo.sql) |
 | 5 | Teste de concorrência | Reproduzir duas tentativas de pagamento simultâneas. | A orientação inicial para preservar LF contemplou o shell e deixou de fora o SQL da sessão A. | Corrigimos a regra do Git e repetimos as duas sessões até confirmar o bloqueio, a recusa e o saldo final. [Script da sessão A](tests/concorrencia/sessao_a.sql) |
 | 6 | Índices e planos de execução | Medir o efeito dos índices em 20 mil pedidos. | A análise inicial precisava do plano de referência sem os índices do projeto. | Executamos a mesma consulta nos dois cenários e conferimos tempo, blocos acessados e as 930 linhas retornadas em ambos. [Planos medidos](performance/explain_antes_depois.txt) |
+| 7 | README e Docker Compose | Conferir os comandos que o professor executará em um clone novo. | O agente disse que faltava `--profile testes` nos dois comandos que chamam o serviço pelo nome. Também sugeriu `docker compose wait` para aguardar a inicialização. | Conferimos que o perfil é ativado ao chamar o serviço diretamente e que a suíte já havia terminado com código 0. Para versões sem `up --wait`, documentamos como conferir se o PostgreSQL está saudável com `docker compose ps`. O comando `docker compose wait` aguarda o encerramento dos contêineres. [Perfis](https://docs.docker.com/compose/how-tos/profiles/) · [Comando wait](https://docs.docker.com/reference/cli/docker/compose/wait/) |
 
 A IA ajudou a transformar regras da marcenaria em casos que podemos repetir, como comparar R$ 1.999,99 com os R$ 2.000,00 exigidos para iniciar a produção. Ao executar as sugestões no nosso ambiente, identificamos tanto o banco incorreto do Java quanto as quebras de linha da sessão A. Se recomeçássemos, separaríamos os bancos já no primeiro teste e executaríamos o roteiro em um clone novo no Windows antes de documentá-lo.
