@@ -4,7 +4,9 @@ Sistema de banco de dados relacional em **PostgreSQL 17** integrado a uma aplica
 
 ---
 
-## 1. Estrutura do Repositório
+## 1. Domínio e estrutura do projeto
+
+Um pedido pode reunir vários móveis sob medida, receber o sinal em parcelas e consumir materiais de fornecedores diferentes. A marcenaria precisa saber quais pedidos já podem entrar em produção, quanto falta receber na entrega e quanto os materiais custaram em cada encomenda. Por exemplo, em um pedido de R$ 4.000,00, um sinal de R$ 1.999,99 mantém o pedido em cadastro. Mais R$ 0,01 permite iniciar a produção.
 
     a3-marcenaria/
     ├── der/                          # Diagrama Entidade-Relacionamento (DER) e Fluxograma
@@ -15,13 +17,17 @@ Sistema de banco de dados relacional em **PostgreSQL 17** integrado a uma aplica
     │   ├── 01_ddl.sql                # Criação das 9 tabelas com PK, FK, UK, CHECK e IDENTITY
     │   ├── 02_inserts.sql            # Massa de dados inicial e cenários de fronteira
     │   ├── 03_consultas.sql          # 10 consultas analíticas e operacionais (JOIN, CTE, Window)
-    │   └── 04_indices.sql            # Índices estratégicos para filtros de status, prazos e FKs
+    │   ├── 04_indices.sql            # Índices estratégicos para filtros de status, prazos e FKs
+    │   └── 99_criar_banco_demo.sql   # Copia a carga inicial para a demonstração Java
     ├── procedures/
     │   └── postgresql_procedures.sql # 3 triggers (auditoria, recálculo e limite de pagamentos) e 2 procedures
     ├── performance/
     │   ├── carga_e_explain.sql       # Carga isolada e consulta antes e depois dos índices
     │   └── explain_antes_depois.txt  # Planos e tempos medidos no PostgreSQL 17
+    ├── tests/                        # Testes SQL das consultas, pagamentos, auditoria e integridade
+    │   └── concorrencia/             # Teste de pagamento em duas sessões simultâneas
     ├── java/
+    │   ├── Dockerfile                # Compilação e execução da aplicação Java 21
     │   ├── pom.xml                   # Projeto Maven com driver PostgreSQL JDBC 42.7.4
     │   └── src/main/java/br/com/marcenaria/Main.java # CRUD completo + testes automatizados das regras
     ├── docker-compose.yml            # Orquestração do PostgreSQL 17 com inicialização automática
@@ -49,17 +55,17 @@ O banco tem **9 tabelas**. O DDL nomeia as restrições com os prefixos `pk_`, `
 * **`auditoria_pedido`** guarda um evento quando o pedido é criado e outro a cada mudança de status. Cada evento identifica o pedido, os estados anterior e novo, o usuário e o horário.
 * **`auditoria_pagamento`** guarda o ID do pedido, o valor, a forma de pagamento, o usuário e o horário de cada pagamento registrado pela procedure `sp_registrar_pagamento`. A chave primária `pagamento_id` limita a auditoria a um registro por pagamento.
 
-### Decisões de modelagem
+---
+
+## 3. Decisões de modelagem e regras de negócio
 
 - **`compra_material` como entidade associativa ternária:** resolve o relacionamento N:M entre pedidos, materiais e fornecedores, permitindo registrar `quantidade` e `custo_unitario` histórico para apurar a margem bruta real de cada encomenda.
 - **Política de exclusão (`CASCADE` vs. `RESTRICT`):** apenas `item_pedido` utiliza `ON DELETE CASCADE` (excluir um pedido em rascunho remove seus itens); `pedido`, `pagamento` e `compra_material` utilizam `ON DELETE RESTRICT` para proteger o histórico financeiro e fiscal.
 - **Preservação do histórico.** As duas auditorias guardam os IDs de origem sem uma FK para o registro operacional. Assim, o evento de criação continua consultável mesmo após a exclusão de um pedido em rascunho. O pagamento e sua auditoria são gravados na mesma transação pela procedure e um `ROLLBACK` desfaz ambos.
 
----
+### Regras de negócio implementadas no banco
 
-## 3. Regras de Negócio Implementadas no Banco
-
-Toda a integridade financeira e operacional é garantida diretamente no SGBD via *Stored Procedures* e *Triggers* (sem `COMMIT` interno, preservando o controle transacional da aplicação):
+As procedures registram os pagamentos e controlam as mudanças de status. Como o `COMMIT` cabe à aplicação, é possível desfazer o pagamento e sua auditoria na mesma transação.
 
 | Código | Regra de Negócio | Mecanismo no PostgreSQL | Erro em Caso de Violação |
 | :--- | :--- | :--- | :--- |
@@ -69,34 +75,50 @@ Toda a integridade financeira e operacional é garantida diretamente no SGBD via
 | **RN-04** | Toda criação ou alteração de status grava um evento em `auditoria_pedido`. | `trg_auditoria_pedido` | Automático (`AFTER INSERT/UPDATE`) |
 | **RN-05** | O `valor_total` do pedido é recalculado automaticamente ao inserir/alterar/remover itens. | `trg_atualiza_valor_pedido` | Automático (`AFTER INSERT/UPDATE/DELETE`) |
 
+O limite da RN-02 também vale ao inserir uma parcela diretamente ou alterar seu valor ou pedido. O trigger impede ultrapassar o total e a restrição `ck_pagamento_valor` exige um valor positivo. [Teste do limite](tests/test_limite_pagamentos.sql) · [Teste de integridade](tests/test_restricoes_integridade.sql)
+
 ---
 
-## 4. Como Executar o Projeto
+## 4. Como executar o projeto
 
-### Pré-requisitos
-* **Docker Desktop** em execução
-* **Java 17+** e **Maven** (ou IntelliJ IDEA)
+Para reproduzir a partir de um clone novo, inicie o Docker Desktop com contêineres Linux. Abra o PowerShell na pasta que contém o `docker-compose.yml`. O Compose fornece PostgreSQL 17, Maven e Java 21.
 
-### Passo 1: Subir o Banco de Dados (PostgreSQL 17)
-Na raiz do projeto (`a3-marcenaria/`), execute:
+### 1. Iniciar o PostgreSQL
 
-    docker compose up -d --wait
+```powershell
+docker compose up -d --wait
+docker compose ps
+```
 
-Na primeira inicialização, o contêiner `marcenaria_pg` cria as nove tabelas, instala os três triggers e as duas procedures, carrega os dados iniciais e cria os índices.
+Na primeira inicialização com um volume vazio, o PostgreSQL cria o banco `marcenaria` com cinco pedidos e copia essa carga para `marcenaria_demo`. Quando o serviço `postgres` aparecer como `healthy`, prossiga.
 
-### Passo 2: Executar as 10 Consultas SQL
+### 2. Consultar a carteira e os demais relatórios
 
-    Get-Content sql/03_consultas.sql | docker exec -i marcenaria_pg psql -U marcenaria -d marcenaria
+```powershell
+docker compose run --rm testes psql -X -v ON_ERROR_STOP=1 -P pager=off -f /sql/03_consultas.sql
+```
 
-### Passo 3: Executar a Aplicação Java (CRUD + Testes de Fronteira)
-Execute a classe `br.com.marcenaria.Main` pelo IntelliJ IDEA ou via terminal Maven:
+O arquivo executa Q01 a Q10 no banco `marcenaria`. Na Q01, o pedido 3 de Fernanda Souza aparece como `PRONTO`, com total de R$ 4.000,00, R$ 3.500,00 pagos e R$ 500,00 de saldo.
 
-    mvn -f java/pom.xml compile exec:java -Dexec.mainClass="br.com.marcenaria.Main"
+### 3. Rodar os testes automáticos
 
-### Resetar o Banco para o Estado Inicial Limpo
+```powershell
+docker compose run --rm testes
+$LASTEXITCODE
+```
 
-    docker compose down -v
-    docker compose up -d --wait
+O serviço executa os arquivos `tests/test_*.sql` e o teste de concorrência em duas sessões. No último cenário, duas sessões tentam pagar R$ 300,00 sobre um saldo de R$ 500,00. Uma parcela é aceita. A outra é recusada e o saldo final fica em R$ 200,00. Esse cenário roda em uma cópia temporária do banco. O código de saída esperado no PowerShell é `0`.
+
+### 4. Executar o CRUD em Java
+
+```powershell
+docker compose --profile apps run --rm --build app
+$LASTEXITCODE
+```
+
+O serviço `app` usa o banco `marcenaria_demo`. Ele cria um cliente e um pedido, registra parcelas, tenta avançar a produção antes e depois do sinal de 50% e tenta entregar antes e depois da quitação. A saída mostra os bloqueios esperados, a trilha de auditoria, a atualização do telefone e a exclusão de um pedido em rascunho. O fluxo completo termina com `[OK]` e código `0`.
+
+Ao encerrar o laboratório, `docker compose down` para os serviços e preserva os bancos no volume local.
 
 ---
 
@@ -121,14 +143,24 @@ Get-Content -Raw -Encoding UTF8 .\performance\carga_e_explain.sql | docker compo
 
 ---
 
-## 6. Uso do Agente de IA
+## 6. Dificuldades encontradas
 
-Em conformidade com os requisitos da disciplina, registra-se abaixo como o agente de Inteligência Artificial Generativa (Google Gemini) foi utilizado como ferramenta de apoio técnico durante o desenvolvimento deste projeto, bem como a validação realizada pela equipe:
+- **Um pedido da demonstração apareceu entre os cinco pedidos de teste.** Ao executar o Java pela primeira vez, a Q01 passou a retornar seis pedidos. Conferimos os IDs e removemos os dados daquela execução em uma transação. O serviço Java passou a usar `marcenaria_demo`. Em uma inicialização limpa, confirmamos que a cópia também começava com cinco pedidos. [Configuração dos serviços](docker-compose.yml)
+- **A sessão B esperava até o teste de concorrência expirar no Windows.** A sessão A registrava a parcela, mas seu script SQL tinha quebras de linha CRLF e o arquivo de sinalização esperado pelo Linux não aparecia. Fixamos LF para esse script no Git. Na repetição, o PostgreSQL confirmou que B aguardava o bloqueio de A. Ao final havia um único PIX de R$ 300,00 e uma única auditoria correspondente. [Roteiro do teste](tests/concorrencia_pagamentos.md)
 
-| Etapa do Projeto | Apoio do Agente de IA | Validação e Autoria da Equipe |
-| :--- | :--- | :--- |
-| **Modelagem & DDL (`01_ddl.sql`)** | Revisão da normalização (3FN), nomenclatura de constraints (`pk_`, `fk_`, `uk_`, `ck_`) e política de integridade referencial (`CASCADE` vs. `RESTRICT`). | Definição do domínio da marcenaria, modelagem inicial de oito entidades, geração dos diagramas e execução limpa no PostgreSQL 17. |
-| **Regras de Negócio (`postgresql_procedures.sql`)** | Estruturação sintática em *PL/pgSQL* para triggers de auditoria/recálculo e procedures com controle transacional externo e bloqueio `FOR UPDATE`. | Especificação das regras `RN-01` a `RN-05` e validação prática dos cenários de fronteira (`MARCENARIA-001` a `005`). |
-| **Consultas & Performance (`03_consultas.sql`, `carga_e_explain.sql`)** | Apoio na escrita de CTEs, Window Functions (`SUM() OVER`, `RANK() OVER`) e geração da carga sintética de 20.000 registros. | Execução local das 10 consultas, medição real dos planos no `EXPLAIN (ANALYZE, BUFFERS)` e interpretação dos ganhos. |
-| **Aplicação Java (`Main.java`) & Docker (`docker-compose.yml`)** | Estruturação do cliente Maven/JDBC (`PreparedStatement` e `CallableStatement`) e orquestração do container PostgreSQL 17. | Integração ponta a ponta no IntelliJ IDEA, depuração dos fluxos CRUD e conferência dos logs de execução. |
-| **Documentação (`README.md`)** | Organização estrutural da documentação técnica e revisão textual. | Revisão integral do conteúdo, inserção dos diagramas e domínio técnico para a defesa oral. |
+---
+
+## 7. Uso de IA e validação pela dupla
+
+Na primeira versão, a equipe registrou o uso do Google Gemini para apoiar a modelagem, o SQL e a integração JDBC. Nas revisões, Cauê usou o ChatGPT com Codex para preparar alterações e interpretar as saídas do PowerShell. As versões exatas dos modelos e os nomes de eventuais *skills* não constam nos registros dessas sessões.
+
+| # | Artefato | Pedido resumido | Erro ou omissão identificada | O que a dupla fez para validar ou corrigir |
+| --- | --- | --- | --- | --- |
+| 1 | DER e DDL | Representar as entidades e explicar as cardinalidades. | O diagrama inicial ficou desatualizado após a inclusão da auditoria de pagamentos. | Confrontamos o diagrama com as nove tabelas do DDL e identificamos separadamente as seis FKs e os vínculos lógicos de auditoria. [DER editável](der/der_marcenaria.puml) |
+| 2 | Procedure e trigger | Impedir que a soma das parcelas exceda o valor do pedido. | A validação inicial pela procedure deixava passar uma inserção direta na tabela. | Testamos o pedido 3 com saldo de R$ 500,00. Após incluir o trigger, um INSERT de R$ 600,00 foi recusado e outro de R$ 500,00 foi aceito. [Teste SQL](tests/test_limite_pagamentos.sql) |
+| 3 | Consulta Q10 | Identificar o evento mais recente de cada pedido e preservar o histórico. | A primeira versão listava os eventos sem indicar qual era o último. | Simulamos um cancelamento e verificamos que criação e cancelamento continuavam visíveis, com a marca apenas no último evento. [Teste da Q10](tests/test_q10.sql) |
+| 4 | Java e Docker | Executar o CRUD sem alterar a base usada pelas consultas. | O primeiro comando sugerido para a demonstração apontava para a base dos testes. | Conferimos os seis pedidos, restauramos os cinco da carga e configuramos o banco de demonstração no Compose. [Script de inicialização](sql/99_criar_banco_demo.sql) |
+| 5 | Teste de concorrência | Reproduzir duas tentativas de pagamento simultâneas. | A orientação inicial para preservar LF contemplou o shell e deixou de fora o SQL da sessão A. | Corrigimos a regra do Git e repetimos as duas sessões até confirmar o bloqueio, a recusa e o saldo final. [Script da sessão A](tests/concorrencia/sessao_a.sql) |
+| 6 | Índices e planos de execução | Medir o efeito dos índices em 20 mil pedidos. | A análise inicial precisava do plano de referência sem os índices do projeto. | Executamos a mesma consulta nos dois cenários e conferimos tempo, blocos acessados e as 930 linhas retornadas em ambos. [Planos medidos](performance/explain_antes_depois.txt) |
+
+A IA ajudou a transformar regras da marcenaria em casos que podemos repetir, como comparar R$ 1.999,99 com os R$ 2.000,00 exigidos para iniciar a produção. Ao executar as sugestões no nosso ambiente, identificamos tanto o banco incorreto do Java quanto as quebras de linha da sessão A. Se recomeçássemos, separaríamos os bancos já no primeiro teste e executaríamos o roteiro em um clone novo no Windows antes de documentá-lo.
