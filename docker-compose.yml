@@ -32,6 +32,7 @@ services:
       PGPASSWORD: marcenaria_pwd
     volumes:
       - ./tests:/tests:ro
+      - ./sql/03_consultas.sql:/sql/03_consultas.sql:ro
     command:
       - /bin/sh
       - -ec

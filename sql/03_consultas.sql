@@ -118,15 +118,24 @@ WHERE p.status IN ('CADASTRADO', 'EM_PRODUCAO')
   AND p.data_entrega_prevista <= (CURRENT_DATE + 7)
 ORDER BY p.data_entrega_prevista ASC;
 
--- Q10: Histórico completo de auditoria de transições de status por pedido
-SELECT a.aud_id,
-       a.pedido_id,
-       c.nome AS cliente,
+-- Q10: Histórico de cada pedido, indicando seu evento mais recente de auditoria.
+WITH ultimos_eventos AS (
+    SELECT atual.aud_id
+    FROM auditoria_pedido AS atual
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM auditoria_pedido AS posterior
+        WHERE posterior.pedido_id = atual.pedido_id
+          AND (posterior.data_hora, posterior.aud_id) > (atual.data_hora, atual.aud_id)
+    )
+)
+SELECT a.aud_id, a.pedido_id, c.nome AS cliente,
        COALESCE(a.status_anterior, '(CRIAÇÃO)') AS de_status,
        a.status_novo AS para_status,
-       a.usuario_banco,
-       a.data_hora
-FROM auditoria_pedido a
-         JOIN pedido p ON p.pedido_id = a.pedido_id
-         JOIN cliente c ON c.cliente_id = p.cliente_id
-ORDER BY a.pedido_id, a.data_hora;
+       a.usuario_banco, a.data_hora,
+       (u.aud_id IS NOT NULL) AS mais_recente
+FROM auditoria_pedido AS a
+JOIN pedido AS p ON p.pedido_id = a.pedido_id
+JOIN cliente AS c ON c.cliente_id = p.cliente_id
+LEFT JOIN ultimos_eventos AS u ON u.aud_id = a.aud_id
+ORDER BY a.pedido_id, a.data_hora, a.aud_id;
