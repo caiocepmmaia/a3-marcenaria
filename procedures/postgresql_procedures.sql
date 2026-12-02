@@ -101,8 +101,14 @@ IF (v_ja_pago + p_valor_pago) > v_valor_total THEN
             USING ERRCODE = 'P0001';
 END IF;
 
-INSERT INTO pagamento (pedido_id, data_pagamento, valor_pago, forma_pagamento)
-VALUES (p_pedido_id, p_data_pagamento, p_valor_pago, p_forma_pagamento);
+WITH pagamento_registrado AS (
+    INSERT INTO pagamento (pedido_id, data_pagamento, valor_pago, forma_pagamento)
+    VALUES (p_pedido_id, p_data_pagamento, p_valor_pago, p_forma_pagamento)
+    RETURNING pagamento_id, pedido_id, valor_pago, forma_pagamento
+)
+INSERT INTO auditoria_pagamento (pagamento_id, pedido_id, valor_pago, forma_pagamento)
+SELECT pagamento_id, pedido_id, valor_pago, forma_pagamento
+FROM pagamento_registrado;
 END;
 $$;
 
