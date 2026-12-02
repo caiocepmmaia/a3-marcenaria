@@ -1,0 +1,76 @@
+﻿CARGA E CONSULTA
+ versao_postgresql | pedidos | pagamentos | pedidos_na_consulta 
+-------------------+---------+------------+---------------------
+ 17.12             |   20000 |      20000 |                 930
+(1 row)
+
+ANTES - somente indices de chaves primarias e restricoes UNIQUE
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate  (cost=958.77..970.92 rows=972 width=50) (actual time=3.699..3.837 rows=930 loops=1)
+   Group Key: p.pedido_id, c.nome
+   Batches: 1  Memory Usage: 577kB
+   Buffers: shared hit=282
+   ->  Hash Join  (cost=566.26..951.48 rows=972 width=23) (actual time=1.258..3.336 rows=930 loops=1)
+         Hash Cond: (p.cliente_id = c.cliente_id)
+         Buffers: shared hit=282
+         ->  Hash Join  (cost=565.15..945.66 rows=972 width=17) (actual time=1.242..3.231 rows=930 loops=1)
+               Hash Cond: (pg.pedido_id = p.pedido_id)
+               Buffers: shared hit=281
+               ->  Seq Scan on pagamento pg  (cost=0.00..328.00 rows=20000 width=9) (actual time=0.003..0.839 rows=20000 loops=1)
+                     Buffers: shared hit=128
+               ->  Hash  (cost=553.00..553.00 rows=972 width=12) (actual time=1.234..1.235 rows=930 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 48kB
+                     Buffers: shared hit=153
+                     ->  Seq Scan on pedido p  (cost=0.00..553.00 rows=972 width=12) (actual time=0.005..1.148 rows=930 loops=1)
+                           Filter: (((status)::text = 'EM_PRODUCAO'::text) AND (data_entrega_prevista <= (CURRENT_DATE + 7)))
+                           Rows Removed by Filter: 19070
+                           Buffers: shared hit=153
+         ->  Hash  (cost=1.05..1.05 rows=5 width=14) (actual time=0.012..0.013 rows=5 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 9kB
+               Buffers: shared hit=1
+               ->  Seq Scan on cliente c  (cost=0.00..1.05 rows=5 width=14) (actual time=0.006..0.006 rows=5 loops=1)
+                     Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=13
+ Planning Time: 0.294 ms
+ Execution Time: 3.979 ms
+(28 rows)
+
+DEPOIS - com os indices do projeto
+                                                                          QUERY PLAN                                                                           
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate  (cost=592.47..604.62 rows=972 width=50) (actual time=2.848..3.004 rows=930 loops=1)
+   Group Key: p.pedido_id, c.nome
+   Batches: 1  Memory Usage: 577kB
+   Buffers: shared hit=216
+   ->  Hash Join  (cost=199.96..585.18 rows=972 width=23) (actual time=0.260..2.441 rows=930 loops=1)
+         Hash Cond: (p.cliente_id = c.cliente_id)
+         Buffers: shared hit=216
+         ->  Hash Join  (cost=198.85..579.36 rows=972 width=17) (actual time=0.246..2.335 rows=930 loops=1)
+               Hash Cond: (pg.pedido_id = p.pedido_id)
+               Buffers: shared hit=215
+               ->  Seq Scan on pagamento pg  (cost=0.00..328.00 rows=20000 width=9) (actual time=0.002..0.843 rows=20000 loops=1)
+                     Buffers: shared hit=128
+               ->  Hash  (cost=186.70..186.70 rows=972 width=12) (actual time=0.240..0.240 rows=930 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 48kB
+                     Buffers: shared hit=87
+                     ->  Bitmap Heap Scan on pedido p  (cost=14.26..186.70 rows=972 width=12) (actual time=0.035..0.161 rows=930 loops=1)
+                           Recheck Cond: (((status)::text = 'EM_PRODUCAO'::text) AND (data_entrega_prevista <= (CURRENT_DATE + 7)))
+                           Heap Blocks: exact=84
+                           Buffers: shared hit=87
+                           ->  Bitmap Index Scan on idx_pedido_entrega_status  (cost=0.00..14.01 rows=972 width=0) (actual time=0.025..0.025 rows=930 loops=1)
+                                 Index Cond: (((status)::text = 'EM_PRODUCAO'::text) AND (data_entrega_prevista <= (CURRENT_DATE + 7)))
+                                 Buffers: shared hit=3
+         ->  Hash  (cost=1.05..1.05 rows=5 width=14) (actual time=0.010..0.011 rows=5 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 9kB
+               Buffers: shared hit=1
+               ->  Seq Scan on cliente c  (cost=0.00..1.05 rows=5 width=14) (actual time=0.005..0.005 rows=5 loops=1)
+                     Buffers: shared hit=1
+ Planning:
+   Buffers: shared hit=19
+ Planning Time: 0.327 ms
+ Execution Time: 3.196 ms
+(31 rows)
+
+FIM - medicao concluida e esquema de teste desfeito.
