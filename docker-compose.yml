@@ -42,6 +42,7 @@ services:
           echo "Executando $${arquivo}"
           psql -X -v ON_ERROR_STOP=1 -f "$${arquivo}"
         done
+        sh /tests/concorrencia/executar.sh
   app:
     build: ./java
     profiles: ["apps"]
