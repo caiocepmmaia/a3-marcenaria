@@ -14,6 +14,7 @@ services:
       - ./procedures/postgresql_procedures.sql:/docker-entrypoint-initdb.d/02_procedures.sql:ro
       - ./sql/02_inserts.sql:/docker-entrypoint-initdb.d/03_inserts.sql:ro
       - ./sql/04_indices.sql:/docker-entrypoint-initdb.d/04_indices.sql:ro
+      - ./sql/99_criar_banco_demo.sql:/docker-entrypoint-initdb.d/99_criar_banco_demo.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U marcenaria -d marcenaria"]
       interval: 5s
@@ -41,6 +42,16 @@ services:
           echo "Executando $${arquivo}"
           psql -X -v ON_ERROR_STOP=1 -f "$${arquivo}"
         done
+  app:
+    build: ./java
+    profiles: ["apps"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/marcenaria_demo
+      DB_USER: marcenaria
+      DB_PASS: marcenaria_pwd
 
 volumes:
   pg_dados:
