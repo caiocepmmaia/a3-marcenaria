@@ -96,3 +96,16 @@ CREATE TABLE auditoria_pedido (
                                   data_hora       TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
                                   CONSTRAINT pk_auditoria_pedido PRIMARY KEY (aud_id)
 );
+
+-- Historico dos pagamentos registrados pela procedure.
+-- Os IDs sao preservados mesmo se os registros de origem forem excluidos.
+CREATE TABLE auditoria_pagamento (
+    pagamento_id    INTEGER       NOT NULL,
+    pedido_id       INTEGER       NOT NULL,
+    valor_pago      NUMERIC(12,2) NOT NULL,
+    forma_pagamento VARCHAR(20)   NOT NULL,
+    usuario_banco   NAME          NOT NULL DEFAULT CURRENT_USER,
+    registrado_em   TIMESTAMPTZ   NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT pk_auditoria_pagamento PRIMARY KEY (pagamento_id),
+    CONSTRAINT ck_auditoria_pagamento_valor CHECK (valor_pago > 0)
+);
