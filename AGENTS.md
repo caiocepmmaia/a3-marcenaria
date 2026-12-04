@@ -9,7 +9,7 @@ O banco acompanha pedidos de móveis sob medida, itens, compras de materiais e p
 - A produção pode começar quando pelo menos 50% do valor do pedido tiver sido pago. A entrega exige um pedido pronto e 100% de quitação.
 - Cada pagamento tem valor positivo. A soma das parcelas deve respeitar o total do pedido, inclusive quando duas sessões tentam pagar ao mesmo tempo.
 - A procedure deve registrar o pagamento e a auditoria na mesma transação. Quem a chama controla o `COMMIT` e o `ROLLBACK`.
-- Ao propor alterações no modelo, confira as tabelas e restrições em `sql/01_ddl.sql` e os vínculos de auditoria em `der/der_marcenaria.puml`.
+- Ao propor alterações no modelo, confira as tabelas e restrições em `sql/01_ddl.sql` e os vínculos de auditoria em `der/der_marcenaria.mmd`.
 
 ## Como trabalhar com a dupla
 

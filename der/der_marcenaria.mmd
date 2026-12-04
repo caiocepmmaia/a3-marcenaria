@@ -1,0 +1,84 @@
+erDiagram
+    CLIENTE ||--o{ PEDIDO : "faz"
+    PEDIDO ||--o{ ITEM_PEDIDO : "contém"
+    PEDIDO ||--o{ PAGAMENTO : "recebe"
+    PEDIDO ||--o{ COMPRA_MATERIAL : "demanda"
+    MATERIAL ||--o{ COMPRA_MATERIAL : "entra em"
+    FORNECEDOR ||--o{ COMPRA_MATERIAL : "fornece"
+    PEDIDO ||..o{ AUDITORIA_PEDIDO : "é auditado (trigger)"
+    PAGAMENTO ||..o| AUDITORIA_PAGAMENTO : "é registrado (procedure)"
+
+    CLIENTE {
+        integer cliente_id PK
+        varchar nome
+        varchar cpf_cnpj UK
+        varchar telefone
+        varchar email
+    }
+
+    PEDIDO {
+        integer pedido_id PK
+        integer cliente_id FK
+        date data_pedido
+        date data_entrega_prevista
+        numeric valor_total
+        varchar status "CADASTRADO, EM_PRODUCAO, PRONTO, ENTREGUE ou CANCELADO"
+    }
+
+    ITEM_PEDIDO {
+        integer item_id PK
+        integer pedido_id FK
+        varchar descricao_movel
+        varchar ambiente
+        integer quantidade
+        numeric valor_unitario
+    }
+
+    PAGAMENTO {
+        integer pagamento_id PK
+        integer pedido_id FK
+        date data_pagamento
+        numeric valor_pago
+        varchar forma_pagamento "PIX, TRANSFERENCIA, CARTAO ou DINHEIRO"
+    }
+
+    FORNECEDOR {
+        integer fornecedor_id PK
+        varchar razao_social UK
+        varchar cnpj UK
+        varchar telefone
+    }
+
+    MATERIAL {
+        integer material_id PK
+        varchar nome UK
+        varchar unidade "CHAPA, UN, M, L ou KG"
+    }
+
+    COMPRA_MATERIAL {
+        integer compra_id PK
+        integer pedido_id FK
+        integer material_id FK
+        integer fornecedor_id FK
+        date data_compra
+        numeric quantidade
+        numeric custo_unitario
+    }
+
+    AUDITORIA_PEDIDO {
+        integer aud_id PK
+        integer pedido_id
+        varchar status_anterior
+        varchar status_novo
+        varchar usuario_banco
+        timestamp data_hora
+    }
+
+    AUDITORIA_PAGAMENTO {
+        integer pagamento_id PK
+        integer pedido_id
+        numeric valor_pago
+        varchar forma_pagamento
+        name usuario_banco
+        timestamptz registrado_em
+    }

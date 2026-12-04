@@ -39,7 +39,7 @@ Um pedido pode reunir vários móveis sob medida, receber o sinal em parcelas e 
 
 ![Diagrama Entidade-Relacionamento da Marcenaria](der/der_marcenaria.png)
 
-As linhas contínuas representam as seis chaves estrangeiras do banco. As linhas pontilhadas indicam os IDs guardados pelas auditorias. Os números nas extremidades de cada linha mostram quantos registros podem participar do relacionamento. [Modelo editável em PlantUML](der/der_marcenaria.puml)
+As linhas contínuas representam as seis chaves estrangeiras do banco. As linhas pontilhadas indicam os IDs guardados pelas auditorias. Os números nas extremidades de cada linha mostram quantos registros podem participar do relacionamento. [Modelo editável em PlantUML](der/der_marcenaria.mmd)
 
 ![Fluxograma do Processo de Pedido e Entrega](der/fluxograma_regras.png)
 
@@ -160,7 +160,7 @@ Na revisão da seção 4, Cauê executou o OpenCode em modo `plan`, com o modelo
 
 | # | Artefato | Pedido resumido | Erro ou omissão identificada | O que a dupla fez para validar ou corrigir |
 | --- | --- | --- | --- | --- |
-| 1 | DER e DDL | Representar as entidades e explicar as cardinalidades. | O diagrama inicial ficou desatualizado após a inclusão da auditoria de pagamentos. | Confrontamos o diagrama com as nove tabelas do DDL e identificamos separadamente as seis FKs e os vínculos lógicos de auditoria. [DER editável](der/der_marcenaria.puml) |
+| 1 | DER e DDL | Representar as entidades e explicar as cardinalidades. | O diagrama inicial ficou desatualizado após a inclusão da auditoria de pagamentos. | Confrontamos o diagrama com as nove tabelas do DDL e identificamos separadamente as seis FKs e os vínculos lógicos de auditoria. [DER editável](der/der_marcenaria.mmd) |
 | 2 | Procedure e trigger | Impedir que a soma das parcelas exceda o valor do pedido. | A validação inicial pela procedure deixava passar uma inserção direta na tabela. | Testamos o pedido 3 com saldo de R$ 500,00. Após incluir o trigger, um INSERT de R$ 600,00 foi recusado e outro de R$ 500,00 foi aceito. [Teste SQL](tests/test_limite_pagamentos.sql) |
 | 3 | Consulta Q10 | Identificar o evento mais recente de cada pedido e preservar o histórico. | A primeira versão listava os eventos sem indicar qual era o último. | Simulamos um cancelamento e verificamos que criação e cancelamento continuavam visíveis, com a marca apenas no último evento. [Teste da Q10](tests/test_q10.sql) |
 | 4 | Java e Docker | Executar o CRUD sem alterar a base usada pelas consultas. | O primeiro comando sugerido para a demonstração apontava para a base dos testes. | Conferimos os seis pedidos, restauramos os cinco da carga e configuramos o banco de demonstração no Compose. [Script de inicialização](sql/99_criar_banco_demo.sql) |
