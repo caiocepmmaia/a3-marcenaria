@@ -1,7 +1,7 @@
+
 services:
   postgres:
     image: postgres:17-alpine
-    container_name: marcenaria_pg
     environment:
       POSTGRES_USER: marcenaria
       POSTGRES_PASSWORD: marcenaria_pwd
@@ -20,6 +20,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 15
+      start_period: 5s
+
   testes:
     image: postgres:17-alpine
     profiles: ["testes"]
@@ -43,8 +45,11 @@ services:
           psql -X -v ON_ERROR_STOP=1 -f "$${arquivo}"
         done
         sh /tests/concorrencia/executar.sh
+
   app:
-    build: ./java
+    build:
+      context: ./java
+      dockerfile: Dockerfile
     profiles: ["apps"]
     depends_on:
       postgres:
